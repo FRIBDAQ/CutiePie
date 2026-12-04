@@ -1,3 +1,10 @@
+== v1.6-014 ==
+* Exp fit (Extra tab)
+  * The fit failed on most spectra over wide ranges (thousands of channels), ending with a huge positive c and a nan chi-square. Fixed.
+  * Empty a, b, c fields are now estimated from the data in the fit range; values typed in the fields are used as the starting values, as before.
+  * The error on c was far too small for decays slower than the fit range. Fixed.
+== v1.6-014 ==
+
 == v1.6-013 ==
 * Import CSV into a spectrum (Extra tab)
   * Importing failed while filling the spectrum, with "Failed search of dictionary by Key string" from SpecTcl, and no spectrum was made. Fixed.
