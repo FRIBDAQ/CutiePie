@@ -488,3 +488,33 @@ def test_pyrest_script_returns_none_for_anything_that_is_not_a_reply(answer):
     rest = PyREST(logging.getLogger("t"), "host", "8080")
     rest.sendRequest = lambda url: answer
     assert rest.script("expr 1") is None
+
+
+# ------------------------------------------------------------ Offset and Slope
+
+def test_scale_x_maps_x_linearly_and_keeps_the_rows_together():
+    x, y = ci.scale_x([0.0, 1.0, 2.0], [5.0, 6.0, 7.0], offset=10.0, slope=2.0)
+    assert x.tolist() == [10.0, 12.0, 14.0] and y.tolist() == [5.0, 6.0, 7.0]
+
+
+def test_scale_x_with_a_negative_slope_sorts_by_the_new_x():
+    x, y = ci.scale_x([0.0, 1.0, 2.0], [5.0, 6.0, 7.0], offset=1.0, slope=-1.0)
+    assert x.tolist() == [-1.0, 0.0, 1.0] and y.tolist() == [7.0, 6.0, 5.0]
+
+
+def test_scale_x_defaults_leave_the_rows_as_they_are():
+    x, y = ci.scale_x([0.5, 1.5], [3.0, 4.0])
+    assert x.tolist() == [0.5, 1.5] and y.tolist() == [3.0, 4.0]
+
+
+@pytest.mark.parametrize("offset,slope,expected", [
+    ("0", "1", (0.0, 1.0, "")),
+    (" -3.5 ", "2e-1", (-3.5, 0.2, "")),
+    ("", "1", (None, None, "Offset and Slope must be numbers.")),
+    ("0", "x", (None, None, "Offset and Slope must be numbers.")),
+    ("nan", "1", (None, None, "Offset and Slope must be numbers.")),
+    ("0", "inf", (None, None, "Offset and Slope must be numbers.")),
+    ("0", "0", (None, None, "Slope cannot be 0.")),
+])
+def test_scale_problem(offset, slope, expected):
+    assert ci.scale_problem(offset, slope) == expected

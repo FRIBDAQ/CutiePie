@@ -124,6 +124,30 @@ def spectrum_name_problem(name):
     return ""
 
 
+def scale_problem(offset_text, slope_text):
+    """(offset, slope, problem) from the texts of the Offset and Slope fields;
+    problem is "" when both are usable."""
+    try:
+        offset = float(offset_text)
+        slope = float(slope_text)
+    except ValueError:
+        return None, None, "Offset and Slope must be numbers."
+    if not (np.isfinite(offset) and np.isfinite(slope)):
+        return None, None, "Offset and Slope must be numbers."
+    if slope == 0:
+        return None, None, "Slope cannot be 0."
+    return offset, slope, ""
+
+
+def scale_x(x, y, offset=0.0, slope=1.0):
+    """The rows with x replaced by offset + x*slope, sorted by the new x (a
+    negative slope reverses the order)."""
+    x = offset + np.asarray(x, dtype=float) * slope
+    y = np.asarray(y, dtype=float)
+    order = np.argsort(x, kind="stable")
+    return x[order], y[order]
+
+
 def axis_for(x):
     """The axis of a 1-d spectrum whose bin centres are the x values:
     (low, high, bins, even). SpecTcl axes are linear, so the bins are equally

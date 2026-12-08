@@ -1,17 +1,42 @@
-"""Import CSV into a spectrum (Extra tab): ask for the file and the spectrum
-name, then have SpecTcl create and fill the spectrum. The work itself is in
-services/csv_import.py; this is the dialogs around it."""
+"""Import CSV into a spectrum (Extra tab): ask for the file, then the spectrum
+name and the linear scaling of the energy, then have SpecTcl create and fill
+the spectrum. The work itself is in services/csv_import.py; this is the
+dialogs around it."""
 
 import logging
 import os
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QApplication, QFileDialog, QInputDialog,
-                             QLineEdit, QMessageBox)
+from PyQt5.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
+                             QFileDialog, QFormLayout, QLabel, QLineEdit,
+                             QMessageBox)
 
 from services import csv_import
 
 TITLE = "Import CSV into a spectrum"
+
+
+def settings_dialog(parent, name, offset, slope):
+    """The spectrum name, Offset and Slope fields, filled with the given
+    texts: (name, offset, slope) as typed, or None on Cancel."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(TITLE)
+    form = QFormLayout(dlg)
+    name_edit = QLineEdit(name)
+    offset_edit = QLineEdit(offset)
+    slope_edit = QLineEdit(slope)
+    form.addRow("Spectrum name:", name_edit)
+    form.addRow("Offset:", offset_edit)
+    form.addRow("Slope:", slope_edit)
+    form.addRow(QLabel("Energy is imported as Offset + Energy × Slope."))
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    buttons.accepted.connect(dlg.accept)
+    buttons.rejected.connect(dlg.reject)
+    form.addRow(buttons)
+    name_edit.setFocus()
+    if dlg.exec_() != QDialog.Accepted:
+        return None
+    return name_edit.text(), offset_edit.text(), slope_edit.text()
 
 
 class CsvImportController:
@@ -64,9 +89,11 @@ class CsvImportController:
                 return
 
         try:
-            name, replace = self._ask_name(rest, csv_import.default_spectrum_name(path))
+            name, offset, slope, replace = self._ask_settings(
+                rest, csv_import.default_spectrum_name(path))
             if name is None:
                 return
+            x, y = csv_import.scale_x(x, y, offset, slope)
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
                 low, high, bins, parameter = csv_import.import_spectrum(
@@ -77,30 +104,33 @@ class CsvImportController:
             self.logger.warning('import_csv - %s', e)
             QMessageBox.warning(self._parent_widget, "Cannot import the CSV", str(e))
             return
-        self.logger.info('import_csv - %s -> spectrum %s on parameter %s, %d bins from %g to %g',
-                         path, name, parameter, bins, low, high)
+        self.logger.info('import_csv - %s -> spectrum %s on parameter %s, %d bins from %g to %g '
+                         '(offset %g, slope %g)',
+                         path, name, parameter, bins, low, high, offset, slope)
 
-    def _ask_name(self, rest, default):
-        """Ask for the spectrum name until it is usable: (name, replace), or
-        (None, False) when the user cancels. `replace` is True when a
-        spectrum of that name exists and the user agreed to replace it."""
-        name = default
+    def _ask_settings(self, rest, default):
+        """Ask for the spectrum name, Offset and Slope until they are usable:
+        (name, offset, slope, replace), or (None, None, None, False) when the
+        user cancels. `replace` is True when a spectrum of that name exists
+        and the user agreed to replace it."""
+        name, offset_text, slope_text = default, "0", "1"
         while True:
-            name, ok = QInputDialog.getText(
-                self._parent_widget, TITLE, "Spectrum name:",
-                QLineEdit.Normal, name)
-            if not ok:
-                return None, False
+            typed = settings_dialog(self._parent_widget, name, offset_text, slope_text)
+            if typed is None:
+                return None, None, None, False
+            name, offset_text, slope_text = typed
             name = name.strip()
             problem = csv_import.spectrum_name_problem(name)
+            offset, slope, scale_problem = csv_import.scale_problem(offset_text, slope_text)
+            problem = problem or scale_problem
             if problem:
                 QMessageBox.warning(self._parent_widget, TITLE, problem)
                 continue
             if not csv_import.spectrum_exists(rest, name):
-                return name, False
+                return name, offset, slope, False
             answer = QMessageBox.question(
                 self._parent_widget, TITLE,
                 "SpecTcl already has a spectrum named %s.\n\n"
                 "Replace it?" % name)
             if answer == QMessageBox.Yes:
-                return name, True
+                return name, offset, slope, True

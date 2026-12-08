@@ -1,5 +1,5 @@
 """Import CSV into a spectrum, the dialogs: file, then spectrum name (the
-file name by default), then the import; and every way out of it ends in a
+file name by default) with Offset and Slope (0 and 1), then the import; and every way out of it ends in a
 popup or quietly, never in an exception leaving the button's slot."""
 
 import importlib
@@ -23,10 +23,13 @@ class Dialogs:
 
     def __init__(self, path="", names=(), answers=()):
         self.path = path
-        self.names = list(names)        # None = Cancel in the name dialog
+        # None = Cancel in the name dialog; a name alone keeps Offset and
+        # Slope as shown, a (name, offset, slope) tuple types all three
+        self.names = list(names)
         self.answers = list(answers)    # True = Yes
         self.file_titles = []
         self.name_defaults = []
+        self.scale_defaults = []
         self.warnings = []
         self.questions = []
         self.cursor = 0
@@ -36,11 +39,16 @@ class Dialogs:
         self.file_titles.append(title)
         return self.path, ""
 
-    # QInputDialog
-    def getText(self, parent, title, label, mode, default):
-        self.name_defaults.append(default)
-        name = self.names.pop(0)
-        return ("", False) if name is None else (name, True)
+    # settings_dialog: spectrum name, Offset, Slope
+    def settings(self, parent, name, offset, slope):
+        self.name_defaults.append(name)
+        self.scale_defaults.append((offset, slope))
+        typed = self.names.pop(0)
+        if typed is None:
+            return None
+        if isinstance(typed, str):
+            return typed, offset, slope
+        return typed
 
     # QMessageBox
     Yes, No = 1, 0
@@ -67,9 +75,9 @@ def make(monkeypatch):
 
     def build(dialogs, tcl="new"):
         rest = FakeSpecTcl() if tcl == "new" else tcl
-        for name in ("QFileDialog", "QInputDialog", "QMessageBox", "QApplication"):
+        for name in ("QFileDialog", "QMessageBox", "QApplication"):
             monkeypatch.setattr(module, name, dialogs)
-        monkeypatch.setattr(module, "QLineEdit", types.SimpleNamespace(Normal=0))
+        monkeypatch.setattr(module, "settings_dialog", dialogs.settings)
         monkeypatch.setattr(module, "Qt", types.SimpleNamespace(WaitCursor=0))
         controller = module.CsvImportController(
             get_rest=lambda: rest, logger=logging.getLogger("test.csvimport"))
@@ -85,6 +93,7 @@ def test_file_then_name_then_the_spectrum_is_in_spectcl(make, tmp_path):
 
     assert dialogs.file_titles == ["Select InterSpec CSV to import"]
     assert dialogs.name_defaults == ["run12"]           # the file name, no extension
+    assert dialogs.scale_defaults == [("0", "1")]       # Offset 0, Slope 1
     assert tcl.spectra["run12"]["counts"] == [0, 1, 13, 63, 2]
     assert tcl.bound == ["run12"]
     assert dialogs.warnings == [] and dialogs.questions == []
@@ -211,3 +220,36 @@ def test_without_a_connection_the_user_is_told_before_picking_a_file(make):
     controller.import_csv("InterSpec")
     assert dialogs.warnings == [("Import CSV into a spectrum", "Connect to SpecTcl first.")]
     assert dialogs.file_titles == []
+
+
+def test_offset_and_slope_scale_the_energy(make, tmp_path):
+    # x 0,1,2 -> 10 + 2x = 10,12,14: bins 2 wide, from 9 to 15
+    dialogs = Dialogs(plain_file(tmp_path, "0,5\n1,6\n2,7\n", "xy.csv"),
+                      names=[("xy", " 10 ", "2")])
+    controller, tcl = make(dialogs)
+    controller.import_csv("SpecTcl")
+    spectrum = tcl.spectra["xy"]
+    assert (spectrum["low"], spectrum["high"], spectrum["bins"]) == (9.0, 15.0, 3)
+    assert spectrum["counts"] == [5, 6, 7]
+
+
+def test_a_negative_slope_reverses_the_spectrum(make, tmp_path):
+    # x 0,1,2 -> -x = 0,-1,-2: the counts run the other way
+    dialogs = Dialogs(plain_file(tmp_path, "0,5\n1,6\n2,7\n", "xy.csv"),
+                      names=[("xy", "0", "-1")])
+    controller, tcl = make(dialogs)
+    controller.import_csv("SpecTcl")
+    spectrum = tcl.spectra["xy"]
+    assert (spectrum["low"], spectrum["high"]) == (-2.5, 0.5)
+    assert spectrum["counts"] == [7, 6, 5]
+
+
+def test_unusable_offset_or_slope_is_asked_again_keeping_what_was_typed(make, tmp_path):
+    dialogs = Dialogs(interspec_file(tmp_path),
+                      names=[("spec", "abc", "1"), ("spec", "0", "0"), ("spec", "1", "2")])
+    controller, tcl = make(dialogs)
+    controller.import_csv("InterSpec")
+    assert [text for _title, text in dialogs.warnings] == [
+        "Offset and Slope must be numbers.", "Slope cannot be 0."]
+    assert dialogs.scale_defaults == [("0", "1"), ("abc", "1"), ("0", "0")]
+    assert list(tcl.spectra) == ["spec"]

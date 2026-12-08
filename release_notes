@@ -1,3 +1,9 @@
+== v1.6-015 ==
+* Import CSV into a spectrum (Extra tab)
+  * The window asking for the spectrum name also has Offset and Slope fields, 0 and 1 by default. The energy is imported as Offset + Energy × Slope.
+  * A negative slope reverses the spectrum. A value that is not a number, or a slope of 0, shows a popup and the window opens again with what was typed.
+== v1.6-015 ==
+
 == v1.6-014 ==
 * Exp fit (Extra tab)
   * The fit failed on most spectra over wide ranges (thousands of channels), ending with a huge positive c and a nan chi-square. Fixed.
