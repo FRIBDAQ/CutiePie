@@ -1,6 +1,7 @@
 """The window-title version must track configure.ac in a source checkout and
-the install-time stamp in an installed tree; the hardcoded fallback is the
-last resort and must itself match configure.ac."""
+the install-time stamp in an installed tree; the fallback is the last resort
+and carries no version number, so configure.ac is the only place one is
+written."""
 
 import os
 import re
@@ -62,11 +63,12 @@ def test_default_lookup_is_the_real_gui_folder():
     assert gui.cutiepie_version() == _ac_init_version()
 
 
-def test_fallback_matches_configure_ac():
-    """Bumping AC_INIT without the fallback is exactly how the installed title
-    went stale once; the suite now refuses that."""
+def test_fallback_carries_no_version_number():
+    """A number here is a second copy of AC_INIT, and bumping AC_INIT without
+    it is exactly how the installed title went stale once."""
     gui = gui_stubs.import_gui()
-    assert gui._VERSION_FALLBACK == _ac_init_version()
+    assert gui._VERSION_FALLBACK == "(version unknown)"
+    assert not re.search(r"\d", gui._VERSION_FALLBACK)
 
 
 def test_install_hook_writes_the_stamp():

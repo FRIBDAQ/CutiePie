@@ -6,6 +6,16 @@
   * While making a gate or a sum region, a click outside the spectrum frame places the point at the edge of the shown range. If the range is 0-10, a click left of the frame selects 0 and a click right of the frame selects 10.
   * On a 2-d spectrum a click above or below the frame places the point at the highest or lowest shown y, and a click on the colorbar counts as right of the frame, in the enlarged view too.
   * With several spectra shown, the point goes on the spectrum the gate or sum region was started on, also when the click is nearer another one.
+* Tabs
+  * Switching to a tab draws it at once with the current counts. Before, it was drawn only at the next auto update, so with a long or Inf. interval it kept showing the counts from when it was last shown.
+  * A tab showing the same spectrum on the same pad as the tab shown before could keep its old counts after the run had stopped, until Update was pressed. Fixed.
+* Main.py copied from Skel by an older CutiePie
+  * Such a Main.py, in USERDIR or the working directory, stopped CutiePie from starting, with an error in the terminal only. CutiePie now starts with its own Main.py instead and shows a popup naming the old file.
+  * The fit functions registered in the old file are not available until the new Main.py is copied from Skel and they are added to it.
+* Version
+  * The version is written only in configure.ac. The copy kept in the program, which had stayed at v1.6-006, is removed; when the version cannot be found the title shows "(version unknown)".
+* REST client
+  * sbindSpectrum, unbindByName and ungateSpectum sent a URL without the "?" before the names, which SpecTcl does not recognise. Fixed. CutiePie itself does not call them.
 == v1.6-016 ==
 
 == v1.6-015 ==

@@ -64,6 +64,9 @@ class PlotController(QObject):
         # per-pad fingerprints of the last frame actually drawn, so an unforced
         # tick can re-render only the pads whose counts moved
         self._last_pad_signatures = None
+        # the plot widget (tab) those fingerprints were drawn on: pad 0 of
+        # another tab is a different pad, whatever its fingerprint says
+        self._last_pad_plot = None
 
     # ------------------------------------------------------------------
     # Canvas / layout
@@ -1084,6 +1087,9 @@ class PlotController(QObject):
         # re-masking + re-setting an idle 2-D pad's data costs as much as the
         # live one's.
         last_pads = None if force else self._last_pad_signatures
+        if cp is not self._last_pad_plot:
+            # the tab changed since: these are another tab's pads
+            last_pads = None
 
         self._clean_popup_exit(False)
 
@@ -1145,6 +1151,7 @@ class PlotController(QObject):
             cp.canvas.draw_idle()
             self._last_tick_signature = signature
             self._last_pad_signatures = pad_sigs
+            self._last_pad_plot = cp
         except Exception:
             self.logger.debug('updatePlot - exception', exc_info=True)
 

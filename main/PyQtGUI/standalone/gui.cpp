@@ -22,6 +22,19 @@
 #define getcwd(a,b) _getcwd(a,b)
 #endif
 
+// A user's Main.py copied from Skel before the algorithm plug-ins were removed
+// imports modules that are gone (algo_factory and others), so it stops before
+// any window opens. Every such copy names algo_factory.
+static bool isOutdatedMain(const std::string& path)
+{
+  std::ifstream in(path.c_str());
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.find("algo_factory") != std::string::npos) return true;
+  }
+  return false;
+}
+
 int main(int argc, char *argv[])
 {
   CPyHelper pInstance;
@@ -57,6 +70,26 @@ int main(int argc, char *argv[])
 	  instPath = path_string;
 	  filename = instPath + "/Main.py";
       }
+  }
+
+  // An outdated Main.py of the user's is not run: CutiePie starts with the
+  // installed one, and the window says so in a popup. The two paths go to
+  // Python in sys.cutiepie_outdated_main, which GUI.py reads; an environment
+  // variable set here would not reach the script.
+  std::string installedMain = std::string(INSTALLED_IN) + "/Script/Main.py";
+  if (filename != installedMain && isOutdatedMain(filename)) {
+    std::string skelMain = std::string(INSTALLED_IN) + "/Skel/Main.py";
+    std::cout << "\n\t" << filename << " is from an older CutiePie and cannot be used." << std::endl;
+    std::cout << "\tStarting with " << installedMain << " instead." << std::endl;
+    std::cout << "\tCopy the new " << skelMain << " and add your fit functions to it.\n" << std::endl;
+    PyObject *info = Py_BuildValue("(ss)", filename.c_str(), skelMain.c_str());
+    if (info != NULL) {
+      PySys_SetObject("cutiepie_outdated_main", info);
+      Py_DECREF(info);
+    } else {
+      PyErr_Clear();
+    }
+    filename = installedMain;
   }
 
   try {

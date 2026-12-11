@@ -344,7 +344,7 @@ class PyREST:
     # bind all spectra named in all instances of the spectrum query parameter to display memory.
     # spectra is a list
     def sbindSpectrum(self, spectra):
-        url = self._build_url("spectcl/sbind/sbind")
+        url = self._build_url("spectcl/sbind/sbind") + "?"
         for spectrum in spectra:
             url += "&spectrum=" + self._q(spectrum)
         self.sendRequest(url)
@@ -753,7 +753,7 @@ class PyREST:
 
     # it allows to access the capabilities of the SpecTcl unbind command by name or id
     def unbindByName(self, names):
-        url = self._build_url("spectcl/unbind/byname")
+        url = self._build_url("spectcl/unbind/byname") + "?"
         for name in names:
             url += "&name=" + self._q(name)
         self.sendRequest(url)
@@ -772,7 +772,7 @@ class PyREST:
 
     # this command removes any gate condition from a spectrum. Names is a list.
     def ungateSpectum(self, names):
-        url = self._build_url("spectcl/ungate")
+        url = self._build_url("spectcl/ungate") + "?"
         for name in names:
             url += "&name=" + self._q(name)
         self.sendRequest(url)

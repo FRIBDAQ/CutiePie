@@ -706,6 +706,32 @@ def test_first_tick_replots_every_pad(pc_mod, monkeypatch):
     assert sorted(replotted) == [0, 1]
 
 
+def test_pad_fingerprints_of_one_tab_are_not_used_for_another(pc_mod, monkeypatch):
+    """Two tabs with the same spectrum on pad 0: the second tab's pad was
+    skipped as unchanged against the first tab's last frame, and kept the
+    counts from when it was last shown."""
+    r = Rig(pc_mod, monkeypatch)
+    ax_a = r.add_1d("h1", 0)
+    r.set_info(index=0, spectrum=make_line(ax_a))
+    tab_a = (r.cp, r.info)
+    cp_b = FakePlotWidget()
+    ax_b = cp_b.figure.axes[0]
+    tab_b = (cp_b, {0: {"axis": ax_b, "name": "h1", "spectrum": make_line(ax_b)}})
+    r.pc._layout_dirty = False
+
+    def show(tab):
+        r.cp, r.info = tab
+
+    show(tab_b); r.pc._updatePlotOnGui()          # B drawn with the first counts
+    show(tab_a); r.pc._updatePlotOnGui()
+    w = r.store.get("h1", "data")
+    w[:] = w + 5                                  # the run goes on while A is shown
+    r.pc._updatePlotOnGui()
+    show(tab_b)                                   # the run stopped; back to B
+    r.pc._updatePlotOnGui()
+    assert list(tab_b[1][0]["spectrum"].get_ydata()) == list(w)
+
+
 def test_cutoff_change_on_one_pad_replots_only_that_pad(pc_mod, monkeypatch):
     """A cutoff edit changes what the pad renders without touching counts, so
     the per-pad fingerprint has to carry it or the edit would not show."""

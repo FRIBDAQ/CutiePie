@@ -47,7 +47,7 @@ os.environ['XDG_RUNTIME_DIR'] = os.getcwd()
 
 from PyQt5 import QtCore
 from PyQt5.QtWidgets import (
-    QApplication, QFileDialog, QGridLayout, QMainWindow, QMenu,
+    QApplication, QFileDialog, QGridLayout, QMainWindow, QMenu, QMessageBox,
     QShortcut, QTabBar, QWidget,
 )
 from PyQt5.QtGui import QCursor, QKeySequence, QMouseEvent
@@ -123,9 +123,10 @@ SETTING_EXECUTABLE = "exec"
 DEBUG = False
 
 
-# Last resort when neither configure.ac nor the install-time VERSION stamp can
-# be found. Keep it equal to AC_INIT in configure.ac; the test suite checks.
-_VERSION_FALLBACK = "v1.6-006"
+# Shown when neither configure.ac nor the install-time VERSION stamp can be
+# found. No number here: AC_INIT in configure.ac is the only place the version
+# is written, and a second copy goes stale.
+_VERSION_FALLBACK = "(version unknown)"
 
 
 def cutiepie_version(gui_dir=None):
@@ -152,6 +153,24 @@ def cutiepie_version(gui_dir=None):
     except Exception:
         pass
     return _VERSION_FALLBACK
+
+
+
+def outdated_main_message(info):
+    """Popup text for when the launcher (standalone/gui.cpp) did not run the
+    user's Main.py because it is from an older CutiePie. `info` is what the
+    launcher leaves in sys.cutiepie_outdated_main: (the user's Main.py, the
+    Main.py to copy in its place). None when there is nothing to say."""
+    try:
+        old, new = info
+    except (TypeError, ValueError):
+        return None
+    return ("The Main.py found at\n\n    " + str(old) + "\n\n"
+            "is from an older CutiePie and cannot be used with this version. "
+            "CutiePie started with its own Main.py instead, so the fit "
+            "functions registered in that file are not available.\n\n"
+            "To use them again, copy the new Main.py from\n\n    " + str(new) + "\n\n"
+            "and add your fit functions to it.")
 
 
 
@@ -208,6 +227,16 @@ class MainWindow(QMainWindow):
         # per-tab button/canvas wiring — single source of truth:
         # the same routine that rebinds on tab switch does the initial bind
         self.bindDynamicSignal()
+
+        # the launcher started the installed Main.py in place of an outdated
+        # one of the user's: say so once the window is up
+        if outdated_main_message(getattr(sys, "cutiepie_outdated_main", None)):
+            QTimer.singleShot(0, self._warnOutdatedMain)
+
+    def _warnOutdatedMain(self):
+        message = outdated_main_message(getattr(sys, "cutiepie_outdated_main", None))
+        if message:
+            QMessageBox.warning(self, "Main.py is out of date", message)
 
     def _setup_logging(self):
         """Root-logger configuration and the two handlers."""
@@ -1626,6 +1655,9 @@ class MainWindow(QMainWindow):
                     if name:
                         ax = self.view_state.getSpectrumViewInfo("axis", index=indexPlot)
                         if ax is not None :
+                            # show the current counts now: the auto update
+                            # only draws after its first interval
+                            self.plot_controller.updatePlot()
                             self.autoUpdateStart()
                             break
             except Exception:

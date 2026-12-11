@@ -70,3 +70,21 @@ def test_sbind_encodes_spectrum_names():
     client.sendRequest = lambda url: seen.setdefault("url", url)
     client.sbindSpectrum(["my spec&2"])
     assert "spectrum=my+spec%262" in seen["url"]
+
+
+@pytest.mark.parametrize("method,names,expected", [
+    ("sbindSpectrum", ["h1", "h2"],
+     "http://localhost:8000/spectcl/sbind/sbind?&spectrum=h1&spectrum=h2"),
+    ("unbindByName", ["h1"],
+     "http://localhost:8000/spectcl/unbind/byname?&name=h1"),
+    ("ungateSpectum", ["h1"],
+     "http://localhost:8000/spectcl/ungate?&name=h1"),
+])
+def test_list_requests_start_the_query_with_a_question_mark(method, names, expected):
+    """Without the "?" the names become part of the path and SpecTcl sees an
+    unknown one."""
+    client = _make_client()
+    seen = {}
+    client.sendRequest = lambda url: seen.setdefault("url", url)
+    getattr(client, method)(names)
+    assert seen["url"] == expected
