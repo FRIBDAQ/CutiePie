@@ -1,4 +1,5 @@
 import logging
+import re
 
 import matplotlib
 import matplotlib.lines as mlines
@@ -20,7 +21,7 @@ class SumRegionManager(QObject):
 
     # output signals (MainWindow renders the widgets)
     regionReadoutChanged         = pyqtSignal(str)    # the region-point text box content
-    sumRegionCreatePrepared      = pyqtSignal(list)   # region names -> populate name combo + show popup
+    sumRegionCreatePrepared      = pyqtSignal(list, str)  # region names, default name -> populate name combo + show popup
     sumRegionSelectionChanged    = pyqtSignal(str)    # set the name combo's current text
     sumRegionPopupCloseRequested = pyqtSignal()
     integrationResultsReady      = pyqtSignal(list)   # table rows (each a 7-item list); [] = nothing to integrate
@@ -268,9 +269,26 @@ class SumRegionManager(QObject):
         self._active_sum_index   = index
         self._creating_sum_region = True
         self.sumRegionStarted.emit(index)
-        # MainWindow populates the name combo (editable, completer, "None"
-        # default) from these names and shows the popup.
-        self.sumRegionCreatePrepared.emit(regionNames)
+        # MainWindow populates the name combo (editable, completer, the next
+        # sum-NNN as default) from these names and shows the popup.
+        self.sumRegionCreatePrepared.emit(regionNames, self._nextSumRegionName(regionNames))
+
+    def _nextSumRegionName(self, names=()):
+        """Default name for a new sum region: the next sum-NNN over the sum
+        regions of every spectrum, as gates are numbered over all gates."""
+        allNames = list(names)
+        for lines in self.sumRegionDict.values():
+            for line in lines:
+                parts = line.get_label().split("_-_")
+                if len(parts) == 3 and parts[0] == "sumReg":
+                    allNames.append(parts[1])
+        rx = re.compile(r"^sum-(\d+)$")
+        mx = 0
+        for itemText in allNames:
+            m = rx.match(itemText)
+            if m:
+                mx = max(mx, int(m.group(1)))
+        return f"sum-{mx+1:03d}"
 
 
     def okSumRegion(self, sum_region_name):
@@ -354,7 +372,8 @@ class SumRegionManager(QObject):
                 label = "sumReg_-_" + sumRegionName + "_-_"
                 self.deleteSumRegionDict(label, ax.figure.axes)
 
-        self.sumRegionSelectionChanged.emit("None")
+        # not "None": a region of that name is not saved (saveSumRegion)
+        self.sumRegionSelectionChanged.emit(self._nextSumRegionName())
         self.figureTightLayoutRequested.emit()
         self.canvasDrawRequested.emit()
 

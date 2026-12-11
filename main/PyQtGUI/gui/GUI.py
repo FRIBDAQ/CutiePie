@@ -4,7 +4,7 @@
 import sys, os
 import logging, logging.handlers
 import threading, re
-from copy import deepcopy
+from copy import copy, deepcopy
 
 import signal, ctypes
 
@@ -1116,7 +1116,10 @@ class MainWindow(QMainWindow):
             self.currentPlot.customZoomButton.setDown(False)
             self.currentPlot.zoomPress = False
 
-        if not event.inaxes: return
+        # while a gate or sum region is made, a press outside the frames still
+        # places a point, on the nearest frame (see _pressOnNearestFrame)
+        creating = self.currentPlot.toCreateGate or self.currentPlot.toCreateSumRegion
+        if not event.inaxes and not creating: return
 
         # a ctrl+left-click belongs to the energy-calibration dialog when one is
         # collecting points on this pad; the service says whether it took it
@@ -1134,9 +1137,21 @@ class MainWindow(QMainWindow):
         # if gatePopup or sumRegionPopup exit with [X], want to reset everything as if gate/SumReg Editor hasn't been openned
         self.cleanPopupExit(False)
 
-        # selected a colorbar, dont want to interact with it
-        if "colorbar_" in event.inaxes.get_label():
-            return
+        creating = self.currentPlot.toCreateGate or self.currentPlot.toCreateSumRegion
+        frame = self._frameBeingMadeOn() if creating else None
+        offFrame = not event.inaxes or "colorbar_" in event.inaxes.get_label()
+        if frame is not None and self.currentPlot.isEnlarged and event.inaxes is not frame:
+            # the enlarged view's colorbar has no label to tell it by
+            offFrame = True
+        if offFrame:
+            # selected a colorbar, dont want to interact with it; when making
+            # a gate or sum region it counts as outside the frame, like a
+            # press off every pad
+            if not creating:
+                return
+            event = self._pressOnNearestFrame(event, frame)
+            if event is None:
+                return
         
         index = list(self.currentPlot.figure.axes).index(event.inaxes)
 
@@ -1175,6 +1190,57 @@ class MainWindow(QMainWindow):
                     self.sum_region_manager.on_singleclick_sumRegion_right(index, _srm_name)
             else :
                 self.on_singleclick(index)
+
+
+    def _frameBeingMadeOn(self):
+        """The frame the gate or sum region being made takes its points on:
+        the enlarged spectrum's, or the pad it was started on. None when no
+        pad is chosen yet."""
+        if self.currentPlot.isEnlarged:
+            index = self.wTab.selectedPad(self.wTab.currentIndex())
+        elif self.currentPlot.toCreateGate:
+            index = self.gate_manager._active_gate_index
+        else:
+            index = self.sum_region_manager._active_sum_index
+        if index is None:
+            return None
+        ax = self.view_state.getSpectrumViewInfo("axis", index=index)
+        if ax is None or ax not in self.currentPlot.figure.axes or not ax.get_visible():
+            return None
+        return ax
+
+
+    def _pressOnNearestFrame(self, event, frame=None):
+        """A press outside the spectrum frames (or on a colorbar) while a gate
+        or sum region is made, as a press on `frame`, the one it is made on,
+        with its position moved into the shown range: left of the frame is
+        the lowest x shown, right of it the highest, and likewise for y.
+        Without `frame` (no pad chosen yet) the nearest visible frame takes
+        it. None when there is no frame or no pointer position."""
+        if getattr(event, "x", None) is None or getattr(event, "y", None) is None:
+            return None
+        ax = frame
+        if ax is None:
+            frames = [ax for ax in self.currentPlot.figure.axes
+                      if ax.get_visible() and "colorbar_" not in ax.get_label()]
+            if not frames:
+                return None
+
+            def distance(ax):
+                box = ax.bbox
+                dx = max(box.x0 - event.x, 0.0, event.x - box.x1)
+                dy = max(box.y0 - event.y, 0.0, event.y - box.y1)
+                return dx * dx + dy * dy
+
+            ax = min(frames, key=distance)
+        x, y = ax.transData.inverted().transform((event.x, event.y))
+        xlo, xhi = sorted(ax.get_xlim())
+        ylo, yhi = sorted(ax.get_ylim())
+        moved = copy(event)
+        moved.inaxes = ax
+        moved.xdata = min(max(float(x), xlo), xhi)
+        moved.ydata = min(max(float(y), ylo), yhi)
+        return moved
 
 
     #not used for now

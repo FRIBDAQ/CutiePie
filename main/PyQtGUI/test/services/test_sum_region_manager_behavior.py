@@ -253,12 +253,31 @@ def test_create_sum_region_prepares_names_and_signals(rig):
     ax = _ax()
     ax.add_line(mlines.Line2D([1, 1], [0, 1], label="sumReg_-_R1_-_0"))
     rig.srm.createSumRegion(0, "h1", ax)
-    assert rig.prepared == [(["R1"],)]                   # names handed to MainWindow
+    assert rig.prepared == [(["R1"], "sum-001")]         # names and default name handed to MainWindow
     assert rig.srm._saved_region_names == ["R1"]         # kept as service state
     assert rig.srm._active_sum_index == 0
     assert rig.started == [(0,)]
     assert rig.srm._creating_sum_region is True
     assert rig.skip_auto.is_set()
+
+
+def test_create_sum_region_default_name_is_the_next_sum_number(rig):
+    rig.add_1d("h1", index=0)
+    ax = _ax()
+    for label in ("sumReg_-_sum-001_-_0", "sumReg_-_sum-004_-_0", "sumReg_-_R7_-_0"):
+        ax.add_line(mlines.Line2D([1, 1], [0, 1], label=label))
+    rig.srm.createSumRegion(0, "h1", ax)
+    assert rig.prepared[-1][1] == "sum-005"
+
+
+def test_sum_region_numbering_covers_the_other_spectra(rig):
+    rig.add_1d("h1", index=0)
+    rig.add_1d("h2", index=1)
+    rig.histo_names = ["h1", "h2"]
+    other = mlines.Line2D([1, 1], [0, 1], label="sumReg_-_sum-012_-_0")
+    rig.srm.setSumRegion(1, other, "h2")                 # a region on another spectrum
+    rig.srm.createSumRegion(0, "h1", _ax())
+    assert rig.prepared[-1] == ([], "sum-013")
 
 
 def test_on_singleclick_1d_appends_line_emits_readout_and_draws(rig):
@@ -290,9 +309,22 @@ def test_delete_sum_region_found_resets_selection_and_redraws(rig):
         ax.add_line(line); rig.srm.setSumRegion(0, line, "h1")
     rig.srm._saved_region_names = ["R1"]
     rig.srm.deleteSumRegion(0, "h1", ax, "R1")
-    assert rig.selection == [("None",)]                  # combo reset via signal
+    assert rig.selection == [("sum-001",)]               # combo reset via signal
     assert len(rig.tight) == 1 and len(rig.draw) == 1
     assert rig.srm.sumRegionDict["h1"] == []
+
+
+def test_delete_sum_region_leaves_a_name_the_next_region_is_saved_under(rig):
+    """The name box was reset to "None", and saveSumRegion drops that name."""
+    rig.add_1d("h1")
+    ax = _ax()
+    for name in ("sum-001", "sum-003"):
+        for i in (0, 1):
+            line = mlines.Line2D([1, 1], [0, 1], label=f"sumReg_-_{name}_-_{i}")
+            ax.add_line(line); rig.srm.setSumRegion(0, line, "h1")
+    rig.srm._saved_region_names = ["sum-001", "sum-003"]
+    rig.srm.deleteSumRegion(0, "h1", ax, "sum-001")
+    assert rig.selection == [("sum-004",)]
 
 
 # --------------------------------------------------------------- integrate flow

@@ -166,6 +166,9 @@ def win(monkeypatch):
     w.mouse_x = None
     w.gate_manager = Recorder()
     w.sum_region_manager = Recorder()
+    # the pad a gate / sum region was started on; None = no pad chosen yet
+    w.gate_manager._active_gate_index = None
+    w.sum_region_manager._active_sum_index = None
     w.fit_manager = types.SimpleNamespace(is_busy=lambda: False,
                                           calibration_click=lambda xdata, axes: False)
     w.plot_controller = Recorder()
@@ -414,6 +417,178 @@ def test_press_while_enlarged_uses_the_selected_pad_not_the_axes_index(win):
     win.wTab.selected[0] = 7
     win.on_press(fake_event(ax, x=25.0))
     assert win.currentPlot.selected_plot_index == 7
+
+
+def outside_event(ax, side, button=1, by=8.0):
+    """A press `by` pixels outside the frame of `ax`, on `side`, halfway
+    along that edge; inaxes is None as matplotlib reports it."""
+    box = ax.bbox
+    x, y = (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2
+    x = {"left": box.x0 - by, "right": box.x1 + by}.get(side, x)
+    y = {"below": box.y0 - by, "above": box.y1 + by}.get(side, y)
+    ev = types.SimpleNamespace(inaxes=None, xdata=None, ydata=None, x=x, y=y,
+                               button=button, dblclick=False, guiEvent=None)
+    return ev
+
+
+@pytest.mark.parametrize("mode,manager,method", [
+    ("toCreateGate", "gate_manager", "on_singleclick_gate"),
+    ("toCreateSumRegion", "sum_region_manager", "on_singleclick_sumRegion"),
+])
+@pytest.mark.parametrize("side,expected", [("left", 0.0), ("right", 100.0)])
+def test_press_outside_the_frame_while_making_picks_the_end_of_the_shown_range(
+        win, mode, manager, method, side, expected):
+    ax = add_pad(win, "h1", 0)
+    win.cleanPopupExit = lambda *a: None
+    setattr(win.currentPlot, mode, True)
+    win.on_press(outside_event(ax, side))
+    (name, args), = getattr(win, manager).calls
+    assert name == method
+    event, index = args[0], args[1]
+    assert index == 0 and event.inaxes is ax
+    assert event.xdata == expected
+
+
+def test_press_outside_takes_the_shown_range_not_the_full_one(win):
+    ax = add_pad(win, "h1", 0)                   # spectrum 0-100
+    ax.set_xlim(20.0, 60.0)                      # zoomed in
+    win.cleanPopupExit = lambda *a: None
+    win.currentPlot.toCreateGate = True
+    win.on_press(outside_event(ax, "left"))
+    win.on_press(outside_event(ax, "right"))
+    assert [c[1][0].xdata for c in win.gate_manager.calls] == [20.0, 60.0]
+
+
+def test_press_below_the_frame_keeps_x_and_takes_the_bottom_of_y(win):
+    ax = add_pad(win, "h2d", 0, dim=2, sp_type="2")
+    win.cleanPopupExit = lambda *a: None
+    win.currentPlot.toCreateGate = True
+    win.on_press(outside_event(ax, "below"))
+    event = win.gate_manager.calls[0][1][0]
+    assert event.xdata == pytest.approx(50.0) and event.ydata == 0.0
+
+
+def test_press_outside_goes_to_the_nearest_frame(win):
+    add_pad(win, "h1", 0)                        # the two pads are stacked
+    lower = add_pad(win, "h2", 1)
+    win.cleanPopupExit = lambda *a: None
+    win.currentPlot.toCreateGate = True
+    win.on_press(outside_event(lower, "right"))
+    event, index = win.gate_manager.calls[0][1]
+    assert index == 1 and event.inaxes is lower and event.xdata == 100.0
+
+
+@pytest.mark.parametrize("mode,manager,attr", [
+    ("toCreateGate", "gate_manager", "_active_gate_index"),
+    ("toCreateSumRegion", "sum_region_manager", "_active_sum_index"),
+])
+def test_press_outside_goes_to_the_pad_being_worked_on_not_the_nearest(
+        win, mode, manager, attr):
+    upper = add_pad(win, "h1", 0)                # the two pads are stacked
+    lower = add_pad(win, "h2", 1)
+    win.cleanPopupExit = lambda *a: None
+    setattr(win.currentPlot, mode, True)
+    setattr(getattr(win, manager), attr, 0)      # started on the upper pad
+    win.on_press(outside_event(lower, "above", by=2.0))   # nearer the lower pad
+    event, index = getattr(win, manager).calls[0][1][:2]
+    assert index == 0 and event.inaxes is upper
+    assert event.xdata == pytest.approx(50.0) and event.ydata == 0.0
+
+
+def test_press_past_the_enlarged_colorbar_is_the_right_end_of_the_spectrum(win):
+    """The enlarged view's colorbar has no "colorbar_" label; it must not be
+    taken for the frame."""
+    ax = add_pad(win, "h2d", 0, dim=2, sp_type="2")
+    bar = win.currentPlot.figure.axes[1]         # stands in for the unlabelled colorbar
+    bar.set_position([0.92, 0.55, 0.03, 0.35])   # right of the frame, as in the GUI
+    ax.set_position([0.10, 0.55, 0.80, 0.35])
+    bar.set_xlim(0.0, 1.0)
+    win.currentPlot.isEnlarged = True
+    win.setEnlargedSpectrum(0, "h2d")
+    win.cleanPopupExit = lambda *a: None
+    win.currentPlot.toCreateGate = True
+    win.on_press(outside_event(bar, "right"))    # beyond the colorbar
+    event, index = win.gate_manager.calls[0][1]
+    assert index == 0 and event.inaxes is ax and event.xdata == 100.0
+
+
+def test_press_on_the_enlarged_colorbar_while_making_is_the_right_end(win):
+    ax = add_pad(win, "h2d", 0, dim=2, sp_type="2")
+    bar = win.currentPlot.figure.axes[1]
+    bar.set_position([0.92, 0.55, 0.03, 0.35])
+    ax.set_position([0.10, 0.55, 0.80, 0.35])
+    win.currentPlot.isEnlarged = True
+    win.setEnlargedSpectrum(0, "h2d")
+    win.cleanPopupExit = lambda *a: None
+    win.currentPlot.toCreateSumRegion = True
+    box = bar.bbox
+    win.on_press(types.SimpleNamespace(
+        inaxes=bar, xdata=0.5, ydata=0.5, x=(box.x0 + box.x1) / 2,
+        y=(box.y0 + box.y1) / 2, button=1, dblclick=False, guiEvent=None))
+    event, index = win.sum_region_manager.calls[0][1][:2]
+    assert index == 0 and event.inaxes is ax and event.xdata == 100.0
+
+
+def test_press_on_the_enlarged_colorbar_when_not_making_is_as_before(win):
+    add_pad(win, "h2d", 0, dim=2, sp_type="2")
+    bar = win.currentPlot.figure.axes[1]
+    win.currentPlot.isEnlarged = True
+    win.setEnlargedSpectrum(0, "h2d")
+    win.cleanPopupExit = lambda *a: None
+    selected = []
+    win.on_singleclick = selected.append
+    win.on_press(fake_event(bar, x=0.5, y=0.5))
+    assert selected == [0]
+
+
+def test_press_on_a_colorbar_while_making_is_the_right_end(win):
+    ax = add_pad(win, "h2d", 0, dim=2, sp_type="2")
+    bar = win.currentPlot.figure.axes[1]         # stands in for the pad's colorbar
+    bar.set_label("colorbar_0")
+    win.cleanPopupExit = lambda *a: None
+    win.currentPlot.toCreateSumRegion = True
+    box = ax.bbox
+    win.on_press(types.SimpleNamespace(
+        inaxes=bar, xdata=0.5, ydata=0.5, x=box.x1 + 30, y=(box.y0 + box.y1) / 2,
+        button=1, dblclick=False, guiEvent=None))
+    event, index = win.sum_region_manager.calls[0][1][:2]
+    assert index == 0 and event.xdata == 100.0
+
+
+def test_hidden_pads_are_not_candidates(win):
+    """Enlarging hides the pads instead of removing them."""
+    hidden = add_pad(win, "h1", 0)
+    shown = add_pad(win, "h2", 1)
+    hidden.set_visible(False)
+    win.cleanPopupExit = lambda *a: None
+    win.currentPlot.toCreateGate = True
+    win.on_press(outside_event(hidden, "left"))  # nearer the hidden pad
+    event, index = win.gate_manager.calls[0][1]
+    assert event.inaxes is shown and index == 1 and event.xdata == 0.0
+
+
+def test_press_outside_when_not_making_does_nothing(win):
+    ax = add_pad(win, "h1", 0)
+    cleaned, selected = [], []
+    win.cleanPopupExit = lambda *a: cleaned.append(a)
+    win.on_singleclick = selected.append
+    win.on_press(outside_event(ax, "left"))
+    assert cleaned == [] and selected == []
+    assert win.gate_manager.calls == [] and win.currentPlot.selected_plot_index is None
+
+
+def test_press_outside_after_the_popup_was_closed_does_nothing(win):
+    """cleanPopupExit ends the making when the popup was closed with [X];
+    the press then must not select the nearest pad either."""
+    ax = add_pad(win, "h1", 0)
+    win.currentPlot.toCreateGate = True
+    def closed(*a):
+        win.currentPlot.toCreateGate = False
+    win.cleanPopupExit = closed
+    selected = []
+    win.on_singleclick = selected.append
+    win.on_press(outside_event(ax, "left"))
+    assert selected == [] and win.gate_manager.calls == []
 
 
 # ------------------------------------------------------------ on_release

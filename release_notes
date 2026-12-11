@@ -1,3 +1,13 @@
+== v1.6-016 ==
+* Sum region
+  * The default name of a new sum region was None, and a region with that name is not saved. The default is now sum-001, sum-002 and so on, the next free number over the sum regions of all spectra, like the gate names.
+  * Delete in the sum region window also set the name back to None, so the next region drawn was not saved. It now sets the next sum-### name.
+* Gate and sum region
+  * While making a gate or a sum region, a click outside the spectrum frame places the point at the edge of the shown range. If the range is 0-10, a click left of the frame selects 0 and a click right of the frame selects 10.
+  * On a 2-d spectrum a click above or below the frame places the point at the highest or lowest shown y, and a click on the colorbar counts as right of the frame, in the enlarged view too.
+  * With several spectra shown, the point goes on the spectrum the gate or sum region was started on, also when the click is nearer another one.
+== v1.6-016 ==
+
 == v1.6-015 ==
 * Import CSV into a spectrum (Extra tab)
   * The window asking for the spectrum name also has Offset and Slope fields, 0 and 1 by default. The energy is imported as Offset + Energy × Slope.

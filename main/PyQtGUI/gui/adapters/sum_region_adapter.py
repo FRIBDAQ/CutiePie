@@ -58,14 +58,14 @@ class SumRegionAdapter:
         self._sr_popup.regionPoint.clear()
         self._sr_popup.regionPoint.insertPlainText(text)
 
-    def _on_sum_region_create_prepared(self, names):
+    def _on_sum_region_create_prepared(self, names, default_name):
         combo = self._sr_popup.sumRegionNameList
         self._sr_popup.clearInfo()
         combo.setEditable(True)
         combo.setInsertPolicy(QComboBox.NoInsert)
         for name in names:
             combo.addItem(name)
-        combo.setCurrentText("None")
+        combo.setCurrentText(default_name)
         combo.completer().setCompletionMode(QCompleter.PopupCompletion)
         combo.completer().setFilterMode(QtCore.Qt.MatchContains)
         self._sr_popup.show()
